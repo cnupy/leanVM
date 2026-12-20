@@ -140,12 +140,7 @@ impl VrfKey {
     /// Encodes the cache: the range's first and last slot (4 little-endian bytes each), then the
     /// cached layer. It holds no secret.
     pub fn cache_to_bytes(&self) -> Vec<u8> {
-        [
-            &(self.slots.start as u32).to_le_bytes(),
-            &((self.slots.end - 1) as u32).to_le_bytes(),
-            self.upper[0].as_flattened(),
-        ]
-        .concat()
+        cache_bytes(&self.slots, &self.upper[0])
     }
 
     /// The root of the key's tree.
@@ -200,6 +195,117 @@ impl VrfKey {
         }
         self.upper[level - self.level][(index - (self.slots.start >> level)) as usize]
     }
+}
+
+/// What building a key's parts needs: the seed and the range. Each cached node of [`VrfKey::pruned`] is built on its
+/// own, on any thread and in any order, then the nodes are folded in order into the root.
+pub struct VrfKeyContext {
+    seed: [u8; 32],
+    slots: Range<u64>,
+    level: usize,
+}
+
+impl VrfKeyContext {
+    /// The context of the key over `slots`, both ends included. `None` if the range is empty.
+    pub fn pruned(seed: [u8; 32], slots: RangeInclusive<u32>) -> Option<Self> {
+        let slots = span(&slots)?;
+        let (level, _, _) = layer(&slots);
+        Some(Self { seed, slots, level })
+    }
+
+    /// The indices of the cached nodes, at the cached layer's height.
+    pub fn cached_nodes(&self) -> RangeInclusive<u64> {
+        let (_, first, last) = layer(&self.slots);
+        first..=last
+    }
+
+    /// Cached node `j`: the root of its subtree, a surrogate in place of each part of it with no slot of the range.
+    ///
+    /// # Panics
+    ///
+    /// When `j` is not in [`Self::cached_nodes`].
+    pub fn subtree_root(&self, j: u64) -> VrfValue {
+        assert!(self.cached_nodes().contains(&j), "node {j} is not cached");
+        let below = j << self.level..(j + 1) << self.level;
+        let (_, mut levels) = subtrees(&self.seed, &self.slots, below, self.level);
+        levels.pop().expect("a subtree has a top level")[0]
+    }
+
+    /// A fold of the cached nodes into the root.
+    pub fn fold(&self) -> VrfRootFold<'_> {
+        VrfRootFold {
+            ctx: self,
+            next: *self.cached_nodes().start(),
+            left: [[0; VRF_VALUE_LEN]; VRF_TREE_DEPTH],
+            waiting: 0,
+            root: None,
+        }
+    }
+
+    /// The root over `nodes`, the cached nodes in order. `None` if their count is wrong.
+    pub fn assemble(&self, nodes: &[VrfValue]) -> Option<VrfValue> {
+        let mut fold = self.fold();
+        nodes.iter().for_each(|node| fold.push(node));
+        fold.finish()
+    }
+
+    /// The cache of the key over `nodes`, which [`VrfKey::from_cache_bytes`] loads.
+    pub fn cache_to_bytes(&self, nodes: &[VrfValue]) -> Vec<u8> {
+        cache_bytes(&self.slots, nodes)
+    }
+}
+
+/// The root over the cached nodes, pushed in order. It holds at most one node per level.
+pub struct VrfRootFold<'a> {
+    ctx: &'a VrfKeyContext,
+    next: u64,
+    /// The left children still waiting for their sibling, the lowest last.
+    left: [VrfValue; VRF_TREE_DEPTH],
+    waiting: usize,
+    root: Option<VrfValue>,
+}
+
+impl VrfRootFold<'_> {
+    /// Takes the next cached node, and each parent it completes.
+    pub fn push(&mut self, node: &VrfValue) {
+        let (seed, slots) = (&self.ctx.seed, &self.ctx.slots);
+        let (mut value, mut j) = (*node, self.next);
+        self.next += 1;
+        if j > *self.ctx.cached_nodes().end() {
+            return;
+        }
+        for z in self.ctx.level..VRF_TREE_DEPTH {
+            // A sibling with no slot of the range is a surrogate; a right child's other sibling waits.
+            let pair = if j % 2 == 1 {
+                let left = if outside(slots, z, j - 1) {
+                    surrogate(seed, z, j - 1)
+                } else {
+                    self.waiting -= 1;
+                    self.left[self.waiting]
+                };
+                [left, value]
+            } else if outside(slots, z, j + 1) {
+                [value, surrogate(seed, z, j + 1)]
+            } else {
+                self.left[self.waiting] = value;
+                self.waiting += 1;
+                return;
+            };
+            (value, j) = (shake40(&[&pair[0], &pair[1]]), j / 2);
+        }
+        self.root = Some(value);
+    }
+
+    /// The root. `None` if the nodes pushed are not [`VrfKeyContext::cached_nodes`].
+    pub fn finish(self) -> Option<VrfValue> {
+        (self.next == self.ctx.cached_nodes().end() + 1).then_some(self.root?)
+    }
+}
+
+/// The cache: the range's first and last slot, then the cached nodes.
+fn cache_bytes(slots: &Range<u64>, nodes: &[VrfValue]) -> Vec<u8> {
+    let (first, last) = (slots.start as u32, (slots.end - 1) as u32);
+    [&first.to_le_bytes(), &last.to_le_bytes(), nodes.as_flattened()].concat()
 }
 
 /// The secrets of the slots `below` and the levels of the subtrees of height `height` over them, from

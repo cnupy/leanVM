@@ -125,6 +125,32 @@ fn vrf_ranges() {
     }
 }
 
+/// A key built in parts is the pruned key: the cached nodes, built in reverse order, give its root and cache,
+/// through `assemble` and through a fold fed one node at a time, and the cache loads. A wrong node count gives no root.
+#[test]
+fn vrf_key_in_parts_is_the_pruned_key() {
+    for slots in RANGES.into_iter().chain(std::iter::once(12_345..=162_344)) {
+        let key = VrfKey::pruned(seed(), slots.clone()).unwrap();
+        let ctx = VrfKeyContext::pruned(seed(), slots.clone()).unwrap();
+        let mut nodes: Vec<VrfValue> = ctx.cached_nodes().rev().map(|j| ctx.subtree_root(j)).collect();
+        nodes.reverse();
+        assert_eq!(ctx.assemble(&nodes), Some(key.root()), "{slots:?}");
+        let mut fold = ctx.fold();
+        for node in &nodes {
+            fold.push(node);
+        }
+        assert_eq!(fold.finish(), Some(key.root()), "{slots:?}");
+        let cache = ctx.cache_to_bytes(&nodes);
+        assert_eq!(cache, key.cache_to_bytes(), "{slots:?}");
+        assert!(VrfKey::from_cache_bytes(seed(), &key.root(), &cache).is_some());
+        assert_eq!(ctx.assemble(&nodes[1..]), None, "{slots:?}");
+        assert_eq!(ctx.assemble(&[&nodes[..], &[[0; 40]]].concat()), None, "{slots:?}");
+    }
+    #[allow(clippy::reversed_empty_ranges)]
+    let empty = 5..=4;
+    assert!(VrfKeyContext::pruned(seed(), empty).is_none());
+}
+
 #[test]
 fn vrf_bounds() {
     #[allow(clippy::reversed_empty_ranges)]
