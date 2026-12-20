@@ -29,8 +29,15 @@
 //! levels above it: building it hashes the range once. A proof then costs about `2 sqrt(R)`
 //! permutations, rebuilding the slot's cached subtree, plus at most 302 for each secret batch of
 //! that subtree.
+//!
+//! The crate needs an allocator, not std. The default `std` feature picks the batched hashes' backend from the CPU.
 
-use std::ops::{Range, RangeInclusive};
+#![no_std]
+
+extern crate alloc;
+
+use alloc::{vec, vec::Vec};
+use core::ops::{Range, RangeInclusive};
 
 use keccak256::RATE;
 
@@ -79,8 +86,8 @@ pub struct VrfKey {
 }
 
 /// Prints the range only: the seed is secret.
-impl std::fmt::Debug for VrfKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for VrfKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("VrfKey")
             .field("slots", &(self.slots.start..=self.slots.end - 1))
             .finish_non_exhaustive()

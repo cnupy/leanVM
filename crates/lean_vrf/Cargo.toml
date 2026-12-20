@@ -4,8 +4,12 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+default = ["std"]
+std = ["keccak256/std"]
+
 [lints]
 workspace = true
 
 [dependencies]
-keccak256 = { workspace = true, features = ["std"] }
+keccak256.workspace = true
