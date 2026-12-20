@@ -1,7 +1,7 @@
 //! Keys, signing and verification. The secret key holds its tree from [`CACHED_LEVEL`] up and recomputes the levels
 //! below for each path.
 
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 use core::ops::RangeInclusive;
 
 use crate::*;
@@ -135,8 +135,8 @@ pub fn key_gen(key_seed: &SecretKey) -> (LeanXmssExpandedSecretKey, LeanXmssPubl
 }
 
 /// `0..=2^b - 1`, or `None` if `b > 32`.
-#[cfg(feature = "std")]
-fn pruned_leaves(b: u32) -> Option<RangeInclusive<LeafIndex>> {
+#[cfg(feature = "alloc")]
+pub(crate) fn pruned_leaves(b: u32) -> Option<RangeInclusive<LeafIndex>> {
     (b <= LOG_LIFETIME as u32).then(|| 0..=((1u64 << b) - 1) as LeafIndex)
 }
 
@@ -198,10 +198,7 @@ impl LeanXmssExpandedSecretKey {
 
     /// The key's leaf indices and one level of its tree, which hold no secret.
     pub fn cache_to_bytes(&self) -> Vec<u8> {
-        let leaves = self.leaf_indices();
-        let mut out = [leaves.start().to_le_bytes(), leaves.end().to_le_bytes()].concat();
-        out.extend(self.tree.cached().as_flattened());
-        out
+        keygen::cache_bytes(self.tree.b, self.tree.cached())
     }
 
     /// Loads a key from its seed, its public key and the bytes of [`Self::cache_to_bytes`]. `None` if they don't

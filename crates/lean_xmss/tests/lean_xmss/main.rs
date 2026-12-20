@@ -1,1 +1,2 @@
+mod keygen;
 mod scheme;

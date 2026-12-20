@@ -11,7 +11,8 @@
 //! digest is `H(R | P | root | FRAME | M | BE32(leaf index))`, FIPS 205's pure framing of a fixed context, then the
 //! leaf index (the `wots` module).
 //!
-//! The default `std` feature provides the signing API. Verification works without std.
+//! The default `std` feature provides the signing API. Verification works without std. The `alloc` feature builds a
+//! key in parts without std ([`LeanXmssKeyContext`]).
 //!
 //! [leanXMSS specification]: https://github.com/ethereum/lean-xmss
 
@@ -23,6 +24,8 @@
 extern crate alloc;
 
 mod hash;
+#[cfg(feature = "alloc")]
+mod keygen;
 #[cfg(test)]
 mod reference;
 mod scheme;
@@ -36,6 +39,8 @@ use internals::*;
 use tree::*;
 use wots::*;
 
+#[cfg(feature = "alloc")]
+pub use keygen::{LeanXmssKeyContext, LeanXmssRootFold};
 #[cfg(feature = "std")]
 pub use scheme::{LeanXmssExpandedSecretKey, key_gen, sign};
 pub use scheme::{LeanXmssPublicKey, LeanXmssSignature, verify};
