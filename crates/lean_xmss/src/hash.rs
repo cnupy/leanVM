@@ -42,7 +42,7 @@ pub const fn blocks(payload: usize) -> usize {
 /// [`th`] of many inputs at once, through the batched hash, each payload `K` fields of `L` bytes: in order. For inputs
 /// that hold secrets, the inputs and the full digests are wiped, and the digests are collected into a buffer of exactly
 /// their length, which the caller wipes.
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 pub(crate) fn th_many<const L: usize, const K: usize>(
     pp: &PublicParam,
     inputs: impl ExactSizeIterator<Item = (Adrs, [[u8; L]; K])>,

@@ -190,7 +190,7 @@ pub fn chain_ends(pp: &PublicParam, e: LeafIndex, x: &[u8; V], values: &[Digest;
 /// signature's path spend their hashes on. As [`wots_secrets`], [`chain`] and
 /// [`wots_pk`] compute them, each stage after the secrets one batch over every key: each
 /// chain step, then the leaves.
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 pub(crate) fn wots_public_leaves(pp: &PublicParam, seed: &SecretKey, first: LeafIndex, n: usize) -> Vec<Digest> {
     let key = |k: usize| first + (k / V) as u32;
     // Chain `i` of the `k`th key at `k * V + i`.
@@ -208,7 +208,7 @@ pub(crate) fn wots_public_leaves(pp: &PublicParam, seed: &SecretKey, first: Leaf
 }
 
 /// [`wots_secrets`] of the `n` keys from `first`, the keys' chains in order.
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 fn wots_secrets_many(pp: &PublicParam, seed: &SecretKey, first: LeafIndex, n: usize) -> Vec<Digest> {
     const LEN: usize = PREFIX_LEN + SECRET_KEY_LEN;
     let mut inputs = Vec::with_capacity(n * LEN);

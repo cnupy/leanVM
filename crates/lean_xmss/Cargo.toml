@@ -6,7 +6,9 @@ publish = false
 
 [features]
 default = ["std"]
-std = ["keccak256/std"]
+std = ["alloc", "keccak256/std"]
+# Key generation without std, with an allocator.
+alloc = []
 
 [lints]
 workspace = true

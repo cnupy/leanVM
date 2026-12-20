@@ -19,6 +19,9 @@
 #![cfg_attr(not(feature = "std"), allow(dead_code))]
 #![cfg_attr(not(test), warn(unused_crate_dependencies))]
 
+#[cfg(feature = "alloc")]
+extern crate alloc;
+
 mod hash;
 #[cfg(test)]
 mod reference;
@@ -26,6 +29,8 @@ mod scheme;
 mod tree;
 mod wots;
 
+#[cfg(feature = "alloc")]
+use alloc::{vec, vec::Vec};
 use hash::*;
 use internals::*;
 use tree::*;

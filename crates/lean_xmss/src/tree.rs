@@ -31,14 +31,14 @@ pub(crate) fn above(leaf: LeafIndex, level: usize) -> u32 {
 }
 
 /// Node `j` of `level`: `nodes[j - first]` if it exists, else the surrogate.
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 fn node_or_surrogate(pp: &PublicParam, seed: &SecretKey, nodes: &[Digest], first: u32, level: usize, j: u32) -> Digest {
     let real = j.checked_sub(first).and_then(|k| nodes.get(k as usize));
     real.copied().unwrap_or_else(|| surrogate(pp, seed, level, j))
 }
 
 /// The surrogate node `j` of `level`: the first `n` bytes of SHAKE256 of `P | ADRSc(SURROGATE, 0, level, j) | S`.
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 fn surrogate(pp: &PublicParam, seed: &SecretKey, level: usize, j: u32) -> Digest {
     let mut out = [[0; N]];
     secrets(pp, seed, &adrs(ADRS_SURROGATE, 0, level as u32, j), &mut out);
@@ -46,7 +46,7 @@ fn surrogate(pp: &PublicParam, seed: &SecretKey, level: usize, j: u32) -> Digest
 }
 
 /// Levels `from..=to`, built up from `base`: the nodes of level `from`, starting at node `first`.
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 fn levels(
     pp: &PublicParam,
     seed: &SecretKey,
@@ -69,13 +69,13 @@ fn levels(
 }
 
 /// The number of nodes at [`CACHED_LEVEL`]: `2^(b - CACHED_LEVEL)`, at least 1.
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 fn cached_nodes(b: u32) -> usize {
     1 << (b as usize).saturating_sub(CACHED_LEVEL)
 }
 
 /// Levels `0..=CACHED_LEVEL` under the [`CACHED_LEVEL`] node above `leaf`.
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 pub(crate) fn subtree(pp: &PublicParam, seed: &SecretKey, b: u32, leaf: LeafIndex) -> Vec<Vec<Digest>> {
     let first = above(leaf, CACHED_LEVEL) << CACHED_LEVEL;
     let base = wots_public_leaves(pp, seed, first, 1 << (b as usize).min(CACHED_LEVEL));
