@@ -5,6 +5,8 @@
 //!
 //! [`LeanXmssExpandedSecretKey::pruned`] is the specification's `keygen S b`: a key with the leaf indices `0..2^b`.
 //! [`key_gen`] is the full key, `b = 32`. Never use one seed with two values of `b`.
+//! [`LeanXmssExpandedSecretKey::from_era_bytes`] loads one era of a key, `2^e` leaf indices from a multiple of `2^e`:
+//! it signs only there, as the whole key does, and holds `2^(e - 10)` nodes of the tree and `32 - e` siblings.
 //!
 //! `Th(P, A, x) = H(P | A | x)` truncated to 20 bytes, `H` Keccak-256, with a 20-byte public parameter `P`, FIPS
 //! 205's 22-byte compressed address `A` and `x` the 20-byte values concatenated (the `hash` module). The message
@@ -42,7 +44,7 @@ use wots::*;
 #[cfg(feature = "alloc")]
 pub use keygen::{LeanXmssKeyContext, LeanXmssRootFold};
 #[cfg(feature = "std")]
-pub use scheme::{LeanXmssExpandedSecretKey, key_gen, sign};
+pub use scheme::{LeanXmssExpandedSecretKey, key_gen, sign, try_sign};
 pub use scheme::{LeanXmssPublicKey, LeanXmssSignature, verify};
 
 /// The byte count of a [`SecretKey`].

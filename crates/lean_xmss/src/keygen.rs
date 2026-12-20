@@ -1,6 +1,8 @@
 //! A key built in parts: each node of level 10 on its own, on any thread and in any order, then the levels
 //! above, folded one node at a time. The parts give the key and cache `LeanXmssExpandedSecretKey::pruned` gives.
 
+use core::ops::RangeInclusive;
+
 use crate::scheme::pruned_leaves;
 use crate::*;
 
@@ -68,6 +70,16 @@ impl LeanXmssKeyContext {
     /// The cache of the key over `cached`, which `LeanXmssExpandedSecretKey::from_cache_bytes` loads.
     pub fn cache_to_bytes(&self, cached: &[Digest]) -> Vec<u8> {
         cache_bytes(self.b, cached)
+    }
+
+    /// One era of the key over `cached`, which `LeanXmssExpandedSecretKey::from_era_bytes` loads: see
+    /// `LeanXmssExpandedSecretKey::era_to_bytes`. `None` if the count of `cached` is wrong or `era` is not an era of
+    /// the key. Holds the tree from level 10 up: twice `cached`.
+    pub fn era_to_bytes(&self, cached: &[Digest], era: RangeInclusive<LeafIndex>) -> Option<Vec<u8>> {
+        if cached.len() != cached_nodes(self.b) {
+            return None;
+        }
+        Tree::over(&self.pp, &self.seed, self.b, cached.to_vec()).era_to_bytes(&self.pp, &self.seed, era)
     }
 }
 

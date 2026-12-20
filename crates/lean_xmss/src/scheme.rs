@@ -140,13 +140,30 @@ pub(crate) fn pruned_leaves(b: u32) -> Option<RangeInclusive<LeafIndex>> {
     (b <= LOG_LIFETIME as u32).then(|| 0..=((1u64 << b) - 1) as LeafIndex)
 }
 
+/// `b` of a pruned key's leaf indices `0..=2^b - 1`. `None` for any other range.
+#[cfg(feature = "std")]
+fn pruned_b(leaves: &RangeInclusive<LeafIndex>) -> Option<u32> {
+    // The last leaf index is `2^b - 1`: `b` one bits.
+    let b = leaves.end().count_ones();
+    (pruned_leaves(b).as_ref() == Some(leaves)).then_some(b)
+}
+
+/// Pops a range of leaf indices: its first and its last, 4 little-endian bytes each.
+#[cfg(feature = "std")]
+fn take_leaves(rest: &mut &[u8]) -> Option<RangeInclusive<LeafIndex>> {
+    let (first, tail) = rest.split_first_chunk()?;
+    let (last, tail) = tail.split_first_chunk()?;
+    *rest = tail;
+    Some(LeafIndex::from_le_bytes(*first)..=LeafIndex::from_le_bytes(*last))
+}
+
 /// Signs `message` at `leaf_index`, deterministically. A leaf index is a one-time key: never sign two different
 /// messages at one leaf index of a key.
 ///
 /// # Panics
 ///
-/// When `leaf_index` is outside a pruned key's range. When none of the `2^32` randomizer trials gives a codeword, with
-/// probability below `exp(-2^15)`: impossible in practice.
+/// When `leaf_index` is outside the key's leaf indices ([`LeanXmssExpandedSecretKey::leaf_indices`]). When none of
+/// the `2^32` randomizer trials gives a codeword, with probability below `exp(-2^15)`: impossible in practice.
 #[cfg(feature = "std")]
 pub fn sign(sk: &LeanXmssExpandedSecretKey, message: &Message, leaf_index: LeafIndex) -> LeanXmssSignature {
     assert!(
@@ -164,23 +181,50 @@ pub fn sign(sk: &LeanXmssExpandedSecretKey, message: &Message, leaf_index: LeafI
     }
 }
 
+/// [`sign`], or `None` if `leaf_index` is outside the key's leaf indices
+/// ([`LeanXmssExpandedSecretKey::leaf_indices`]).
+#[cfg(feature = "std")]
+pub fn try_sign(sk: &LeanXmssExpandedSecretKey, message: &Message, leaf_index: LeafIndex) -> Option<LeanXmssSignature> {
+    sk.leaf_indices()
+        .contains(&leaf_index)
+        .then(|| sign(sk, message, leaf_index))
+}
+
 #[cfg(feature = "std")]
 impl LeanXmssExpandedSecretKey {
     /// The key of `key_seed` pruned at `b`. Its tree is built, or loaded from `cached` (a public key and the cached
     /// level's bytes). `None` if `b > 32` or `cached` doesn't match.
     fn new(key_seed: &SecretKey, b: u32, cached: Option<(&LeanXmssPublicKey, &[u8])>) -> Option<Self> {
+        Self::with_tree(
+            key_seed,
+            b,
+            cached.map(|(public_key, _)| public_key),
+            |pp| match cached {
+                None => Some(Tree::build(pp, key_seed, b)),
+                Some((_, cached)) => Tree::load(pp, key_seed, b, cached),
+            },
+        )
+    }
+
+    /// The key of `key_seed` pruned at `b`, over the tree `tree` gives for its public parameter. `None` if `b > 32`,
+    /// `tree` gives none, or the public parameter is not `public_key`'s.
+    fn with_tree(
+        key_seed: &SecretKey,
+        b: u32,
+        public_key: Option<&LeanXmssPublicKey>,
+        tree: impl FnOnce(&PublicParam) -> Option<Tree>,
+    ) -> Option<Self> {
         let (public_param, mut sk_prf) = key_values(key_seed, &pruned_leaves(b)?);
-        let tree = match cached {
-            None => Some(Tree::build(&public_param, key_seed, b)),
-            // Cheap check first: a wrong seed or `b` gives a wrong public parameter.
-            Some((public_key, _)) if public_key.public_param != public_param => None,
-            Some((_, cached)) => Tree::load(&public_param, key_seed, b, cached),
+        // Cheap check first: a wrong seed or `b` gives a wrong public parameter.
+        let tree = match public_key {
+            Some(public_key) if public_key.public_param != public_param => None,
+            _ => tree(&public_param),
         };
         let key = tree.map(|tree| Self {
             key_seed: *key_seed,
             sk_prf,
             public_key: LeanXmssPublicKey {
-                merkle_root: tree.root(),
+                merkle_root: tree.root(&public_param),
                 public_param,
             },
             tree,
@@ -196,8 +240,12 @@ impl LeanXmssExpandedSecretKey {
         Self::new(key_seed, b, None)
     }
 
-    /// The key's leaf indices and one level of its tree, which hold no secret.
+    /// The key's leaf indices and one level of its tree, which hold no secret. For a key loaded from an era, the
+    /// era's bytes ([`Self::era_to_bytes`]).
     pub fn cache_to_bytes(&self) -> Vec<u8> {
+        if self.tree.is_era() {
+            return self.era_to_bytes(self.leaf_indices()).expect("the key's own era");
+        }
         keygen::cache_bytes(self.tree.b, self.tree.cached())
     }
 
@@ -207,24 +255,42 @@ impl LeanXmssExpandedSecretKey {
     /// `public_key` must come from a trusted place, not from next to the cache: nothing ties its root to the seed, so
     /// a forged root and cache could make the key reuse a one-time key.
     pub fn from_cache_bytes(key_seed: &SecretKey, public_key: &LeanXmssPublicKey, bytes: &[u8]) -> Option<Self> {
-        let (first, rest) = bytes.split_first_chunk()?;
-        let (last, cached) = rest.split_first_chunk()?;
-        let leaves = LeafIndex::from_le_bytes(*first)..=LeafIndex::from_le_bytes(*last);
-        // The last leaf index is `2^b - 1`: `b` one bits.
-        let b = leaves.end().count_ones();
-        if pruned_leaves(b) != Some(leaves) {
-            return None;
-        }
+        let mut cached = bytes;
+        let b = pruned_b(&take_leaves(&mut cached)?)?;
         Self::new(key_seed, b, Some((public_key, cached))).filter(|sk| sk.public_key == *public_key)
+    }
+
+    /// One era of the key: `era` is `2^e` leaf indices from a multiple of `2^e`, `e` from 10, inside the key's. Its
+    /// bytes are the key's leaf indices, the era's, the era's `2^(e - 10)` nodes at level 10, then the `32 - e`
+    /// siblings of the era's root, from level `e` up. [`Self::from_era_bytes`] loads them. `None` if `era` is not
+    /// such an era inside [`Self::leaf_indices`].
+    pub fn era_to_bytes(&self, era: RangeInclusive<LeafIndex>) -> Option<Vec<u8>> {
+        self.tree
+            .era_to_bytes(&self.public_key.public_param, &self.key_seed, era)
+    }
+
+    /// Loads one era of a key from its seed, its public key and the bytes of [`Self::era_to_bytes`]. The key signs
+    /// only at the era's leaf indices, each signature the whole key's. `None` if they don't match: the era's nodes
+    /// and siblings must fold to `public_key`'s root.
+    ///
+    /// `public_key` must come from a trusted place, as for [`Self::from_cache_bytes`].
+    pub fn from_era_bytes(key_seed: &SecretKey, public_key: &LeanXmssPublicKey, bytes: &[u8]) -> Option<Self> {
+        let mut rest = bytes;
+        let b = pruned_b(&take_leaves(&mut rest)?)?;
+        let era = take_leaves(&mut rest)?;
+        Self::with_tree(key_seed, b, Some(public_key), |pp| {
+            Tree::load_era(pp, key_seed, b, &era, rest)
+        })
+        .filter(|sk| sk.public_key == *public_key)
     }
 
     pub fn public_key(&self) -> LeanXmssPublicKey {
         self.public_key
     }
 
-    /// The leaf indices the key signs at: `0..=2^b - 1`.
+    /// The leaf indices the key signs at: `0..=2^b - 1`, or its era's.
     pub fn leaf_indices(&self) -> RangeInclusive<LeafIndex> {
-        pruned_leaves(self.tree.b).expect("a key's b is at most 32")
+        self.tree.leaves()
     }
 }
 
@@ -405,7 +471,7 @@ mod tests {
         level[above(e, CACHED_LEVEL) as usize] = subtree(&pp, &seed, b, e)[CACHED_LEVEL][0];
         let tree = Tree::load(&pp, &seed, b, level.as_flattened()).unwrap();
         let pk = LeanXmssPublicKey {
-            merkle_root: tree.root(),
+            merkle_root: tree.root(&pp),
             public_param: pp,
         };
         let sk = LeanXmssExpandedSecretKey {
