@@ -75,8 +75,9 @@ pub fn aggregate(
 /// The leanXMSS signature scheme.
 pub mod lean_xmss {
     pub use lean_xmss::{
-        LOG_LIFETIME, LeafIndex, LeanXmssExpandedSecretKey, LeanXmssPublicKey, LeanXmssSignature, MESSAGE_LEN, Message,
-        PUB_KEY_SIZE, SECRET_KEY_LEN, SIG_SIZE, SecretKey, key_gen, sign, verify,
+        LOG_LIFETIME, LeafIndex, LeanXmssExpandedSecretKey, LeanXmssKeyContext, LeanXmssPublicKey, LeanXmssRootFold,
+        LeanXmssSignature, MESSAGE_LEN, Message, PUB_KEY_SIZE, SECRET_KEY_LEN, SIG_SIZE, SecretKey, key_gen, sign,
+        verify,
     };
 }
 
@@ -90,7 +91,9 @@ pub mod lean_sphincs {
 
 /// leanVRF, a Merkle tree over SHAKE256 with one leaf per slot.
 pub mod lean_vrf {
-    pub use lean_vrf::{VRF_TREE_DEPTH, VRF_VALUE_LEN, VrfKey, VrfProof, VrfValue, verify_vrf_proof};
+    pub use lean_vrf::{
+        VRF_TREE_DEPTH, VRF_VALUE_LEN, VrfKey, VrfKeyContext, VrfProof, VrfRootFold, VrfValue, verify_vrf_proof,
+    };
 }
 
 /// LeanDA blobs: their encoding, their commitment, and the check of one cell against it.

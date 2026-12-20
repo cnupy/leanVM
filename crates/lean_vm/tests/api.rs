@@ -169,3 +169,26 @@ fn vrf_reveal() {
     assert_eq!(root.len(), lean_vrf::VRF_VALUE_LEN);
     assert!(lean_vrf::verify_vrf_proof(&root, 150, &key.proof(150).unwrap()));
 }
+
+/// Keys built in parts: each cached node on its own, folded into the public key or root the key has.
+#[test]
+fn keys_in_parts() {
+    let seed = [7; lean_xmss::SECRET_KEY_LEN];
+    let ctx = lean_xmss::LeanXmssKeyContext::pruned(&seed, 11).unwrap();
+    let mut fold: lean_xmss::LeanXmssRootFold = ctx.fold();
+    for j in 0..ctx.cached_nodes() {
+        fold.push(&ctx.subtree_root(j));
+    }
+    let sk = lean_xmss::LeanXmssExpandedSecretKey::pruned(&seed, 11).unwrap();
+    assert_eq!(fold.finish(), Some(sk.public_key()));
+
+    let ctx = lean_vrf::VrfKeyContext::pruned(seed, 100..=1999).unwrap();
+    let mut fold: lean_vrf::VrfRootFold = ctx.fold();
+    for j in ctx.cached_nodes() {
+        fold.push(&ctx.subtree_root(j));
+    }
+    assert_eq!(
+        fold.finish(),
+        Some(lean_vrf::VrfKey::pruned(seed, 100..=1999).unwrap().root())
+    );
+}
